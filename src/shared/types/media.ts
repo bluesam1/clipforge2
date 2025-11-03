@@ -11,6 +11,8 @@ export interface MediaFile {
   thumbnailPath?: string;
   hash: string;
   createdAt: string;
+  /** Optional absolute path to generated subtitles (SRT) for this media */
+  subtitlesPath?: string | null;
 }
 
 export interface IClipForgeAPI {
@@ -42,5 +44,9 @@ export interface IClipForgeAPI {
     convertToMP4: (data: { inputPath: string; outputPath: string; quality?: string }) => Promise<string>;
     getProjectPath: () => Promise<string>;
     requestPermissions: () => Promise<boolean>;
+  };
+  captions: {
+    generate: (clipId: string, videoPath: string) => Promise<{ success: boolean; srtPath?: string; error?: string; details?: string }>;
+    onProgress: (callback: (data: { clipId: string; phase: string; message?: string; progress?: number; errorMessage?: string }) => void) => () => void;
   };
 }

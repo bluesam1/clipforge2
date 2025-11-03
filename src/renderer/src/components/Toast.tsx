@@ -12,13 +12,37 @@ const ToastComponent: React.FC<{ toast: Toast; onDismiss: (id: string) => void }
   const getToastStyles = (type: Toast['type']) => {
     switch (type) {
       case 'success':
-        return 'bg-green-50 border-green-200 text-green-800';
+        return {
+          bg: 'bg-white',
+          border: 'border-l-4 border-green-500',
+          iconBg: 'bg-green-100',
+          iconColor: 'text-green-600',
+          text: 'text-gray-900'
+        };
       case 'error':
-        return 'bg-red-50 border-red-200 text-red-800';
+        return {
+          bg: 'bg-white',
+          border: 'border-l-4 border-red-500',
+          iconBg: 'bg-red-100',
+          iconColor: 'text-red-600',
+          text: 'text-gray-900'
+        };
       case 'warning':
-        return 'bg-yellow-50 border-yellow-200 text-yellow-800';
+        return {
+          bg: 'bg-white',
+          border: 'border-l-4 border-yellow-500',
+          iconBg: 'bg-yellow-100',
+          iconColor: 'text-yellow-600',
+          text: 'text-gray-900'
+        };
       default:
-        return 'bg-blue-50 border-blue-200 text-blue-800';
+        return {
+          bg: 'bg-white',
+          border: 'border-l-4 border-blue-500',
+          iconBg: 'bg-blue-100',
+          iconColor: 'text-blue-600',
+          text: 'text-gray-900'
+        };
     }
   };
 
@@ -51,26 +75,31 @@ const ToastComponent: React.FC<{ toast: Toast; onDismiss: (id: string) => void }
     }
   };
 
+  const styles = getToastStyles(toast.type);
+
   return (
     <div
-      className={`max-w-sm w-full border rounded-lg shadow-lg pointer-events-auto transition-all duration-300 transform ${
+      className={`max-w-sm w-full ${styles.bg} ${styles.border} rounded-lg shadow-xl pointer-events-auto transition-all duration-300 transform ${
         isVisible ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0'
       }`}
     >
-      <div className={`p-4 ${getToastStyles(toast.type)}`}>
+      <div className="p-4">
         <div className="flex items-start">
-          <div className="flex-shrink-0">
-            {getIcon(toast.type)}
+          <div className={`flex-shrink-0 ${styles.iconBg} rounded-full p-2`}>
+            <div className={styles.iconColor}>
+              {getIcon(toast.type)}
+            </div>
           </div>
-          <div className="ml-3 w-0 flex-1">
-            <p className="text-sm font-medium">{toast.message}</p>
+          <div className="ml-3 flex-1 min-w-0">
+            <p className={`text-sm font-medium ${styles.text}`}>{toast.message}</p>
           </div>
-          <div className="ml-4 flex-shrink-0 flex">
+          <div className="ml-3 flex-shrink-0">
             <button
-              className="inline-flex text-gray-400 hover:text-gray-600 focus:outline-none"
+              className="inline-flex text-gray-400 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-gray-300 rounded p-1 transition-colors"
               onClick={() => onDismiss(toast.id)}
+              aria-label="Dismiss"
             >
-              <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                 <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
               </svg>
             </button>

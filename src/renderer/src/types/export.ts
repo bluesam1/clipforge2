@@ -6,6 +6,7 @@ export interface ExportSettings {
   codec: 'h264' | 'h265'; // h264 for MVP
   quality: 'high' | 'medium' | 'low'; // Maps to CRF values
   fps: number | 'match-source';
+  enableSubtitles?: boolean; // Include burned-in captions (defaults to true if any clip has subtitles)
 }
 
 // Export Job State

@@ -267,6 +267,8 @@
 - **Error Handling** - Toast notifications and graceful error recovery
 - **Export UI** - Configuration dialog, progress tracking, completion notifications
 - **Recording UI** - Device selection, preview, controls, and settings management
+- **Inspector Panel** - Read-only clip property display with real-time volume monitoring
+- **Volume Control** - Persistent global volume control that works across clip changes
 
 ### 🚧 What's In Progress
 
@@ -284,6 +286,36 @@
 ### ⚠️ Known Issues
 
 - **None** - No current blockers or issues
+
+### Recent Bug Fixes (January 2025)
+
+#### Recording System Fixes
+
+1. **Recording Duration Calculation** ✅ FIXED
+   - **Issue:** Duration included post-processing time (showing 123s for 11s clip)
+   - **Fix:** Calculate duration immediately when `mediaRecorder.onstop` fires, before async processing
+   - **Implementation:** Added `stopTime` and `actualRecordingDuration` properties, reset in `cleanup()`
+
+2. **Recording Start Timing** ✅ FIXED
+   - **Issue:** Recording wouldn't start after duration fix
+   - **Fix:** Set `startTime` immediately before `mediaRecorder.start()`, with optional refinement from `onstart` event
+   - **Implementation:** Simplified `startTime` logic to set immediately, then refine if `onstart` fires within 500ms
+
+#### Inspector & Volume Control Fixes
+
+3. **Volume Display in Inspector** ✅ FIXED
+   - **Issue:** Inspector always showed 100% even when playback volume was different
+   - **Fix:** Inspector now polls actual video element volume and displays it
+   - **Implementation:** Added polling mechanism in Inspector to read video element volume every 300ms
+
+4. **Volume Control Persistence** ✅ FIXED
+   - **Issue:** Volume control didn't work and reset to 100% when selecting new clips
+   - **Fix:** Removed automatic clip volume application, made volume control stateful and persistent
+   - **Implementation:** 
+     - Changed volume slider from `defaultValue` to controlled `value` prop
+     - Added volume state management in `MultiTrackPlaybackControls`
+     - Removed automatic `clip.volume` application that was overriding user settings
+     - Volume now persists across clip changes
 
 ### 🎯 Success Metrics
 

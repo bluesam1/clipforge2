@@ -6,6 +6,7 @@ export interface ExportSettings {
   codec: 'h264' | 'h265';
   quality: 'high' | 'medium' | 'low';
   fps: number | 'match-source';
+  enableSubtitles?: boolean; // Include burned-in captions (defaults to true if any clip has subtitles)
 }
 
 // Timeline Segment for Export Planning

@@ -228,21 +228,36 @@ export function executeFFmpeg(
       stderrOutput += output;
       console.log('FFmpeg stderr:', output);
 
-      // Parse duration (from initial output)
-      const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2}\.\d{2})/);
-      if (durationMatch) {
-        duration = parseTimecode(durationMatch[0]);
+      // Parse duration (from initial output) - handle multiple formats
+      if (!duration || duration === 0) {
+        const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})[.,](\d{2})/);
+        if (durationMatch) {
+          const [, hours, minutes, seconds, centiseconds] = durationMatch;
+          duration = parseInt(hours) * 3600 + parseInt(minutes) * 60 + parseInt(seconds) + parseFloat(`0.${centiseconds}`);
+          console.log('[FFMPEG] Parsed duration:', duration);
+        }
       }
 
-      // Parse progress (from encoding output)
-      const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2}\.\d{2})/);
-      if (timeMatch && duration > 0) {
-        const currentTime = parseTimecode(timeMatch[0]);
-        const percent = Math.min((currentTime / duration) * 100, 100);
+      // Parse progress (from encoding output) - handle multiple time formats
+      const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})[.,](\d{2})/);
+      if (timeMatch) {
+        const [, hours, minutes, seconds, centiseconds] = timeMatch;
+        const currentTime = parseInt(hours) * 3600 + parseInt(minutes) * 60 + parseInt(seconds) + parseFloat(`0.${centiseconds}`);
         
-        // Calculate estimated time remaining
-        const elapsed = (Date.now() - startTime) / 1000;
-        const estimatedTimeRemaining = percent > 0 ? (elapsed / percent) * (100 - percent) : 0;
+        // If duration is known, calculate percentage; otherwise estimate from elapsed time
+        let percent = 0;
+        let estimatedTimeRemaining = 0;
+        
+        if (duration > 0) {
+          percent = Math.min((currentTime / duration) * 100, 100);
+          const elapsed = (Date.now() - startTime) / 1000;
+          estimatedTimeRemaining = percent > 0 ? (elapsed / percent) * (100 - percent) : 0;
+        } else {
+          // If duration not yet parsed, use elapsed time as progress indicator
+          const elapsed = (Date.now() - startTime) / 1000;
+          // Estimate 5% progress per second for encoding (rough estimate)
+          percent = Math.min(elapsed * 5, 95);
+        }
 
         onProgress({
           percent: Math.round(percent),
@@ -282,22 +297,40 @@ export function executeFFmpegCommands(
 ): Promise<void> {
   return new Promise(async (resolve, reject) => {
     try {
+      const totalCommands = commands.length;
+      
+      // Initial progress report
+      onProgress({
+        percent: 0,
+        step: 'Preparing export...',
+      });
+      
       for (let i = 0; i < commands.length; i++) {
         const command = commands[i];
-        const stepName = i === commands.length - 1 ? 'Final encoding...' : `Processing segment ${i + 1} of ${commands.length - 1}...`;
+        const isFinal = i === commands.length - 1;
+        const stepName = isFinal ? 'Final encoding...' : `Processing segment ${i + 1} of ${totalCommands - 1}...`;
         
+        // Report starting this command
         onProgress({
-          percent: (i / commands.length) * 100,
+          percent: Math.round((i / totalCommands) * 100),
           step: stepName,
         });
 
+        console.log(`[EXPORT] Executing command ${i + 1}/${totalCommands}: ${stepName}`);
+        
         await executeFFmpeg(command, (progress) => {
+          // Calculate overall progress: command progress weighted by command position
+          const commandProgress = progress.percent / 100; // 0-1 for this command
+          const overallPercent = ((i + commandProgress) / totalCommands) * 100;
+          
           onProgress({
-            percent: ((i + progress.percent / 100) / commands.length) * 100,
+            percent: Math.round(overallPercent),
             step: stepName,
             estimatedTimeRemaining: progress.estimatedTimeRemaining,
           });
         });
+        
+        console.log(`[EXPORT] Completed command ${i + 1}/${totalCommands}`);
       }
       
       onProgress({
@@ -307,6 +340,7 @@ export function executeFFmpegCommands(
       
       resolve();
     } catch (error) {
+      console.error('[EXPORT] Error executing commands:', error);
       reject(error);
     }
   });

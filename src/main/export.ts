@@ -81,8 +81,8 @@ export function setupExportHandlers(): void {
       const filename = `${settings.filename}-${timestamp}.mp4`;
       const outputPath = path.join(outputDir, filename);
 
-      // Build FFmpeg commands
-      const commands = buildFFmpegCommands(segments, settings, outputPath, currentTempDir, clips);
+      // Build FFmpeg commands (pass media for subtitle handling)
+      const commands = buildFFmpegCommands(segments, settings, outputPath, currentTempDir, clips, media);
       
       // Execute export with progress tracking
       await executeFFmpegCommands(commands, (progress) => {

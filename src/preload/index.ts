@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { electronAPI } from '@electron-toolkit/preload';
 import { IClipForgeAPI } from '../shared/types/media';
+import { IPC_CHANNELS } from '../shared/types/ipc';
 
 // Custom APIs for renderer
 const api: IClipForgeAPI = {
@@ -14,6 +15,8 @@ const api: IClipForgeAPI = {
     saveDialog: (options: any) => ipcRenderer.invoke('file:saveDialog', options),
     getVideosPath: () => ipcRenderer.invoke('file:getVideosPath'),
     showItemInFolder: (path: string) => ipcRenderer.invoke('file:showItemInFolder', path),
+    readText: (path: string, encoding?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.READ_TEXT_FILE, { path, encoding }) as Promise<{ success: boolean; content?: string; error?: string; details?: string }>,
   },
   project: {
     save: (projectPath: string) => ipcRenderer.invoke('project:save', projectPath),
@@ -49,6 +52,17 @@ const api: IClipForgeAPI = {
       convertToMP4: (data: { inputPath: string; outputPath: string; quality?: string }) => ipcRenderer.invoke('recording:convertToMP4', data) as Promise<string>,
     getProjectPath: () => ipcRenderer.invoke('recording:getProjectPath') as Promise<string>,
     requestPermissions: () => ipcRenderer.invoke('recording:requestPermissions') as Promise<boolean>,
+  },
+  captions: {
+    generate: (clipId: string, videoPath: string) => 
+      ipcRenderer.invoke(IPC_CHANNELS.GENERATE_CAPTIONS, { clipId, videoPath }) as Promise<{ success: boolean; srtPath?: string; error?: string; details?: string }>,
+    onProgress: (callback: (data: { clipId: string; phase: string; message?: string; progress?: number; errorMessage?: string }) => void) => {
+      const handler = (_event: any, data: any) => callback(data);
+      ipcRenderer.on(IPC_CHANNELS.GENERATE_CAPTIONS_PROGRESS, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.GENERATE_CAPTIONS_PROGRESS, handler);
+      };
+    },
   },
 };
 

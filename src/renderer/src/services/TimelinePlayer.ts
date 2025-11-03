@@ -65,6 +65,9 @@ export class TimelinePlayer {
       return;
     }
     
+    // Note: We don't apply clip volume here to allow the global volume control to work
+    // The Inspector will read the actual video element volume for display
+    
     const expectedTime = activeClip.offset + (timeline.playhead - activeClip.start);
     const currentTime = videoElement.currentTime;
     const difference = Math.abs(currentTime - expectedTime);
@@ -199,9 +202,19 @@ export class TimelinePlayer {
       return;
     }
 
+    // Debug: Log what's in the Map
+    console.log('🎬 SETUP VIDEO LISTENERS - Map contents:', {
+      trackId: activeClip.trackId,
+      mapKeys: Array.from(this.videoElements.keys()),
+      mapSize: this.videoElements.size,
+      hasTrack1: this.videoElements.has('track-1'),
+      hasTrack2: this.videoElements.has('track-2'),
+      hasPrimary: this.videoElements.has('primary')
+    });
+
     const videoElement = this.videoElements.get(activeClip.trackId);
     if (!videoElement) {
-      console.log('🎬 NO VIDEO ELEMENT for track', activeClip.trackId);
+      console.log('🎬 NO VIDEO ELEMENT for track', activeClip.trackId, '- Map keys:', Array.from(this.videoElements.keys()));
       return;
     }
 
@@ -238,6 +251,17 @@ export class TimelinePlayer {
    */
   isManualSeekInProgress(): boolean {
     return this.isManualSeek;
+  }
+
+  /**
+   * Get the current volume for a specific track
+   */
+  getTrackVolume(trackId: string): number | null {
+    const videoElement = this.videoElements.get(trackId);
+    if (!videoElement) {
+      return null;
+    }
+    return videoElement.volume;
   }
 
   /**

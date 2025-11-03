@@ -1,6 +1,26 @@
+// Load environment variables from .env file (must be first)
+import * as dotenv from 'dotenv';
+import * as path from 'path';
+
+// Load .env file from project root
+// In development: __dirname = src/main, go up 2 levels to root
+// In production: __dirname = out/main, go up 2 levels to root
+const envPath = path.join(__dirname, '../../.env');
+console.log('[ENV] Loading .env from:', envPath);
+const result = dotenv.config({ path: envPath });
+if (result.error) {
+  console.warn('[ENV] Failed to load .env file:', result.error.message);
+  // Fallback: try loading from current working directory
+  const fallbackPath = path.join(process.cwd(), '.env');
+  console.log('[ENV] Trying fallback path:', fallbackPath);
+  dotenv.config({ path: fallbackPath });
+} else {
+  console.log('[ENV] .env file loaded successfully');
+  console.log('[ENV] OPENAI_API_KEY:', process.env.OPENAI_API_KEY ? '***set***' : 'NOT SET');
+}
+
 import { app, shell, BrowserWindow, ipcMain, dialog, session } from 'electron';
 import { join } from 'path';
-import * as path from 'path';
 import * as fs from 'fs';
 import { electronApp, optimizer, is } from '@electron-toolkit/utils';
 import icon from '../../resources/icon.png?asset';
@@ -8,6 +28,8 @@ import { extractMetadata, generateThumbnail, validateVideoFile, generateFileHash
 import { MediaFile } from '../shared/types/media';
 import { setupExportHandlers } from './export';
 import { setupRecordingIPC } from './recording';
+import { handleGenerateCaptions } from './ipc/transcription-handler';
+import { IPC_CHANNELS, ReadTextFileRequest, ReadTextFileResponse, IPCResult, IPCErrorResponse } from '../shared/types/ipc';
 
 // Let's try a simpler approach - just allow file:// URLs
 
@@ -104,6 +126,31 @@ app.whenReady().then(() => {
 
   // Setup recording handlers
   setupRecordingIPC();
+
+  // Setup transcription handlers
+  ipcMain.handle(IPC_CHANNELS.GENERATE_CAPTIONS, handleGenerateCaptions);
+
+  // Read text file handler (for loading SRT files)
+  ipcMain.handle(IPC_CHANNELS.READ_TEXT_FILE, async (_event, req: ReadTextFileRequest): Promise<IPCResult<ReadTextFileResponse>> => {
+    try {
+      const { path: filePath, encoding = 'utf8' } = req || ({} as ReadTextFileRequest);
+      if (!filePath || typeof filePath !== 'string') {
+        return { success: false, error: 'Invalid file path' };
+      }
+      if (!fs.existsSync(filePath)) {
+        return { success: false, error: 'File not found' };
+      }
+      const content = fs.readFileSync(filePath, encoding);
+      return { success: true, content };
+    } catch (e) {
+      const err: IPCErrorResponse = { 
+        success: false, 
+        error: 'Failed to read file', 
+        details: e instanceof Error ? e.message : String(e) 
+      };
+      return err;
+    }
+  });
 
   // Media import handler
   ipcMain.handle('media:import', async (_event, filePaths: string[]): Promise<MediaFile[]> => {

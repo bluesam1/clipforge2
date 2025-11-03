@@ -5,6 +5,8 @@ export class RecordingService {
   private mediaStream: MediaStream | null = null;
   private chunks: Blob[] = [];
   private startTime: number = 0;
+  private stopTime: number = 0;
+  private actualRecordingDuration: number = 0;
   private stopPiPCompositing: (() => void) | null = null;
   private onStateChange?: (state: RecordingState) => void;
   private onError?: (error: RecordingError) => void;
@@ -45,7 +47,8 @@ export class RecordingService {
       
       // Start recording
       console.log('🎬 Service: Starting MediaRecorder...');
-      this.startTime = Date.now(); // Set start time before starting
+      // Set startTime immediately for state change, onstart will update it if it fires
+      this.startTime = Date.now();
       this.mediaRecorder.start(1000); // Capture every 1 second
       
       this.onStateChange?.({
@@ -141,6 +144,18 @@ export class RecordingService {
               try {
                 console.log('🛑 Service: onstop event fired');
                 
+                // Calculate duration IMMEDIATELY when recording stops (before async processing)
+                // This gives us the actual recording duration, not including save/convert time
+                this.stopTime = Date.now();
+                this.actualRecordingDuration = this.startTime > 0 ? this.stopTime - this.startTime : 0;
+                
+                console.log('🛑 Service: Recording stopped, actual duration:', {
+                  startTime: this.startTime,
+                  stopTime: this.stopTime,
+                  duration: this.actualRecordingDuration,
+                  durationSeconds: Math.round(this.actualRecordingDuration / 1000)
+                });
+                
                 // Stop PiP compositing animation if it exists
                 if (this.stopPiPCompositing) {
                   console.log('🛑 Service: Stopping PiP compositing animation');
@@ -224,9 +239,24 @@ export class RecordingService {
             
             this.onProgress?.({ percent: 100, step: 'Recording complete' });
             
+            // Use the duration calculated when recording stopped (before async processing)
+            // This ensures we get the actual recording duration, not including save/convert time
+            // Fallback to calculated duration if actualRecordingDuration wasn't set
+            const duration = this.actualRecordingDuration > 0 
+              ? this.actualRecordingDuration 
+              : (this.startTime > 0 && this.stopTime > 0 ? this.stopTime - this.startTime : 0);
+            
+            console.log('🛑 Service: Final result duration:', {
+              duration,
+              durationSeconds: Math.round(duration / 1000),
+              actualRecordingDuration: this.actualRecordingDuration,
+              calculatedFallback: this.startTime > 0 ? this.stopTime - this.startTime : 0,
+              note: 'Duration calculated at stop time, not after processing'
+            });
+            
             const result = {
               outputPath: mp4Path,
-              duration: Date.now() - this.startTime,
+              duration,
               fileSize: arrayBuffer.byteLength
             };
             console.log('🛑 Service: Resolving with result:', result);
@@ -392,7 +422,7 @@ export class RecordingService {
         try {
           const screenStream = await navigator.mediaDevices.getDisplayMedia({
             video: true,
-            audio: settings.enableAudio
+            audio: false // Don't capture system audio, we'll add microphone separately if needed
           });
           console.log('🎬 Service: getDisplayMedia successful');
           
@@ -405,6 +435,32 @@ export class RecordingService {
               settings: track.getSettings()
             });
           });
+
+          // If microphone audio is enabled, get it separately and add to stream
+          if (settings.enableAudio) {
+            console.log('🎬 Service: Microphone audio enabled, adding microphone track...');
+            try {
+              const micStream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                  deviceId: settings.microphoneDeviceId ? { exact: settings.microphoneDeviceId } : undefined,
+                  echoCancellation: true,
+                  noiseSuppression: true,
+                  autoGainControl: true
+                }
+              });
+              
+              // Add microphone audio tracks to screen stream
+              micStream.getAudioTracks().forEach(track => {
+                screenStream.addTrack(track);
+                console.log('🎬 Service: Added microphone track to screen stream:', track.label);
+              });
+              
+              console.log('🎬 Service: Screen stream audio tracks after adding mic:', screenStream.getAudioTracks().length);
+            } catch (micError) {
+              console.error('🎬 Service: Failed to get microphone stream:', micError);
+              // Continue without microphone audio
+            }
+          }
 
           // If we also need webcam, create PiP composite stream
           if (settings.enableWebcam) {
@@ -454,13 +510,7 @@ export class RecordingService {
               maxHeight: 1080
             }
           },
-          audio: settings.enableAudio ? {
-            // @ts-ignore - Electron specific constraint
-            mandatory: {
-              chromeMediaSource: 'desktop',
-              chromeMediaSourceId: source.id
-            }
-          } : false
+          audio: false // Don't capture system audio, we'll add microphone separately if needed
         });
         
         console.log('🎬 Service: Electron desktopCapturer successful');
@@ -474,6 +524,32 @@ export class RecordingService {
             settings: track.getSettings()
           });
         });
+
+        // If microphone audio is enabled, get it separately and add to stream
+        if (settings.enableAudio) {
+          console.log('🎬 Service: Microphone audio enabled, adding microphone track...');
+          try {
+            const micStream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                deviceId: settings.microphoneDeviceId ? { exact: settings.microphoneDeviceId } : undefined,
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true
+              }
+            });
+            
+            // Add microphone audio tracks to screen stream
+            micStream.getAudioTracks().forEach(track => {
+              screenStream.addTrack(track);
+              console.log('🎬 Service: Added microphone track to screen stream:', track.label);
+            });
+            
+            console.log('🎬 Service: Screen stream audio tracks after adding mic:', screenStream.getAudioTracks().length);
+          } catch (micError) {
+            console.error('🎬 Service: Failed to get microphone stream:', micError);
+            // Continue without microphone audio
+          }
+        }
 
         // If we also need webcam, create PiP composite stream
         if (settings.enableWebcam) {
@@ -605,14 +681,39 @@ export class RecordingService {
       audio: compositeStream.getAudioTracks().length
     });
 
-    // Add audio tracks (prefer screen audio if available, otherwise webcam)
+    // Add audio tracks: prefer microphone from screen stream, fallback to webcam audio
+    // Screen stream may have microphone audio if enableAudio was true
     const audioTracks = screenStream.getAudioTracks().length > 0 
       ? screenStream.getAudioTracks() 
       : webcamStream.getAudioTracks();
     
     audioTracks.forEach(track => {
       compositeStream.addTrack(track);
+      console.log('🎬 Service: Added audio track to composite stream:', track.label);
     });
+
+    // If settings.enableAudio is true but we have no audio tracks, try to get microphone
+    if (settings.enableAudio && compositeStream.getAudioTracks().length === 0) {
+      console.log('🎬 Service: No audio tracks found, trying to get microphone...');
+      try {
+        const micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: settings.microphoneDeviceId ? { exact: settings.microphoneDeviceId } : undefined,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+        
+        micStream.getAudioTracks().forEach(track => {
+          compositeStream.addTrack(track);
+          console.log('🎬 Service: Added microphone track to composite stream:', track.label);
+        });
+      } catch (micError) {
+        console.error('🎬 Service: Failed to get microphone for composite stream:', micError);
+        // Continue without microphone audio
+      }
+    }
 
     console.log('🎬 Service: Added audio tracks, final stream tracks:', {
       video: compositeStream.getVideoTracks().length,
@@ -773,6 +874,11 @@ export class RecordingService {
 
     console.log('🎬 Service: Setting up MediaRecorder handlers');
 
+    // Log when MediaRecorder actually starts (for debugging)
+    this.mediaRecorder.onstart = () => {
+      console.log('🎬 Service: MediaRecorder onstart event fired');
+    };
+
     this.mediaRecorder.ondataavailable = (event) => {
       if (event.data.size > 0) {
         this.chunks.push(event.data);
@@ -795,6 +901,11 @@ export class RecordingService {
     console.log('🎬 Service: Starting cleanup...');
     console.log('🎬 Service: Cleanup - mediaRecorder before:', this.mediaRecorder);
     console.log('🎬 Service: Cleanup - mediaStream before:', this.mediaStream);
+
+    // Reset timing on cleanup to prevent reuse issues
+    this.startTime = 0;
+    this.stopTime = 0;
+    this.actualRecordingDuration = 0;
 
     if (this.mediaStream) {
       try {

@@ -22,6 +22,7 @@ interface MediaState {
   selectMedia: (id: string) => void;
   removeMedia: (id: string) => Promise<void>;
   loadPreview: (id: string) => void;
+  updateMedia: (id: string, updates: Partial<MediaFile>) => void;
   setError: (error: string | null) => void;
   clearError: () => void;
 
@@ -161,6 +162,17 @@ export const useMediaStore = create<MediaState>((set, get) => ({
     } else {
       console.log('Media not found for ID:', id);
     }
+  },
+
+  updateMedia: (id: string, updates: Partial<MediaFile>) => {
+    set(state => ({
+      media: state.media.map(media =>
+        media.id === id ? { ...media, ...updates } : media
+      ),
+      currentPreview: state.currentPreview?.id === id
+        ? { ...state.currentPreview, ...updates }
+        : state.currentPreview,
+    }));
   },
 
   setError: (error: string | null) => {

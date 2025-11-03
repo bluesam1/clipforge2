@@ -16,6 +16,8 @@ interface RecordingStore {
   recordingState: RecordingState;
   isRecording: boolean;
   isPaused: boolean;
+  isStarting: boolean;
+  isSaving: boolean;
   
   // Settings
   settings: RecordingSettings;
@@ -140,6 +142,8 @@ export const useRecordingStore = create<RecordingStore>()(
       recordingState: defaultRecordingState,
       isRecording: false,
       isPaused: false,
+      isStarting: false,
+      isSaving: false,
       settings: {
         ...defaultSettings,
         outputFolder: '', // Will be initialized on first use
@@ -192,6 +196,9 @@ export const useRecordingStore = create<RecordingStore>()(
         const { settings, createSession } = get();
         
         try {
+          // Set starting state
+          set({ isStarting: true });
+          
           // Create recording session
           createSession(settings);
           
@@ -209,6 +216,7 @@ export const useRecordingStore = create<RecordingStore>()(
             recordingService,
             isRecording: true,
             isPaused: false,
+            isStarting: false,
             recordingState: {
               status: 'recording',
               startTime: Date.now(),
@@ -217,7 +225,10 @@ export const useRecordingStore = create<RecordingStore>()(
           });
         } catch (error) {
           console.error('Failed to start recording:', error);
-          set({ error: { code: 'START_FAILED', message: 'Failed to start recording' } });
+          set({ 
+            error: { code: 'START_FAILED', message: 'Failed to start recording' },
+            isStarting: false
+          });
         }
       },
 
@@ -253,42 +264,72 @@ export const useRecordingStore = create<RecordingStore>()(
         try {
           console.log('🛑 Store: stopRecording called');
           
+          // Set saving state
+          set({ isSaving: true });
+          
           // Get the current recording service instance and settings
-          const { recordingService, settings } = get();
+          const { recordingService, settings, recordingState } = get();
           if (!recordingService) {
             throw new Error('No active recording service');
           }
           
           console.log('🛑 Store: Using existing service instance');
           
+          // Calculate duration BEFORE async processing starts (actual recording time)
+          const stopTime = Date.now();
+          const actualRecordingDuration = stopTime - recordingState.startTime;
+          
+          console.log('🛑 Store: Calculating duration at stop time:', {
+            startTime: recordingState.startTime,
+            stopTime: stopTime,
+            actualRecordingDuration: actualRecordingDuration,
+            actualRecordingDurationSeconds: Math.round(actualRecordingDuration / 1000)
+          });
+          
           console.log('🛑 Store: Calling service.stopRecording()...');
           const result = await recordingService.stopRecording(settings);
           console.log('🛑 Store: Service returned result:', result);
+          
+          // Use the duration we calculated at stop time (before async processing)
+          // This is the actual recording duration, not including save/convert time
+          const finalDuration = actualRecordingDuration;
+          
+          console.log('🛑 Store: Final duration (actual recording time, not including processing):', {
+            finalDuration,
+            finalDurationSeconds: Math.round(finalDuration / 1000),
+            serviceDuration: result.duration,
+            serviceDurationSeconds: Math.round(result.duration / 1000),
+            note: 'Using duration calculated at stop time'
+          });
           
           set((store) => ({
             recordingService: null,
             isRecording: false,
             isPaused: false,
+            isSaving: false,
             recordingState: {
               ...store.recordingState,
               status: 'stopped',
-              elapsedTime: Date.now() - store.recordingState.startTime
+              elapsedTime: actualRecordingDuration
             }
           }));
           
           // End session with results
-          get().endSession(result.outputPath, result.duration, result.fileSize);
+          get().endSession(result.outputPath, finalDuration, result.fileSize);
           console.log('🛑 Store: Recording stopped successfully, file saved to:', result.outputPath);
           
           // Add to staging area instead of immediate processing
           get().addStagedRecording({
             webmPath: result.outputPath,
-            duration: result.duration,
+            duration: finalDuration,
             fileSize: result.fileSize
           });
         } catch (error) {
           console.error('🛑 Store: Failed to stop recording:', error);
-          set({ error: { code: 'STOP_FAILED', message: 'Failed to stop recording' } });
+          set({ 
+            error: { code: 'STOP_FAILED', message: 'Failed to stop recording' },
+            isSaving: false
+          });
         }
       },
 

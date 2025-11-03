@@ -2,7 +2,7 @@
 
 ## Current Status
 
-**Phase:** Phase 4 Complete ✅  
+**Phase:** Phase 4 Complete ✅, Phase 4.1 (Transcription) Complete ✅  
 **Date:** January 2025  
 **Next Phase:** Phase 5 - Polish & Performance
 
@@ -36,6 +36,13 @@
 - **Total:** ~30 days development time
 
 ## Current Focus
+
+### Recent Bug Fixes & Improvements
+
+1. **Recording Duration Fix** - Fixed duration calculation to show actual recording time, not processing time
+2. **Recording Start Fix** - Fixed recording start timing by setting startTime immediately before MediaRecorder.start()
+3. **Volume Display Fix** - Inspector now shows actual playback volume instead of stored clip volume
+4. **Volume Control Fix** - Global volume control now persists across clip changes and works correctly
 
 ### Immediate Next Steps
 

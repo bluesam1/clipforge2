@@ -145,6 +145,9 @@ export const useTimelineStore = create<TimelineState>((set) => ({
 
   trimClip: (clipId: string, newStart: number, newEnd: number) => {
     set((state) => {
+      const originalClip = state.clips.find(c => c.id === clipId);
+      if (!originalClip) return state;
+
       const updatedClips = state.clips.map(clip =>
         clip.id === clipId
           ? {
@@ -152,6 +155,11 @@ export const useTimelineStore = create<TimelineState>((set) => ({
               start: newStart,
               end: newEnd,
               duration: newEnd - newStart,
+              // When trimming from the left (newStart > old start), increase offset
+              // When trimming from the right (newEnd < old end), offset stays the same
+              offset: newStart > originalClip.start 
+                ? originalClip.offset + (newStart - originalClip.start)  // Left trim: skip more at beginning
+                : originalClip.offset,  // Right trim: offset unchanged
             }
           : clip
       );

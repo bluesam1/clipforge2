@@ -7,6 +7,7 @@ import { ExportDialog } from './ExportDialog';
 import { ExportProgress } from './ExportProgress';
 import { ExportComplete } from './ExportComplete';
 import { RecordingPanel } from './RecordingPanel';
+import Inspector from './Inspector';
 import { useExportStore } from '../stores/exportStore';
 import { useRecordingStore } from '../stores/recordingStore';
 
@@ -48,15 +49,9 @@ const AppShell: React.FC = () => {
           <PreviewPlayer />
         </div>
 
-        {/* Right Panel - Inspector (Placeholder) */}
+        {/* Right Panel - Inspector */}
         <div className="w-80 bg-white border-l border-gray-200 flex flex-col h-full min-h-0">
-          <div className="p-6">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Inspector</h3>
-            <div className="text-gray-500 text-sm">
-              <p>Media properties and settings will appear here.</p>
-              <p className="mt-2">This panel will be implemented in Phase 2.</p>
-            </div>
-          </div>
+          <Inspector />
         </div>
       </div>
 

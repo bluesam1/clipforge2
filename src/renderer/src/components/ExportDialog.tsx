@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useExportStore } from '../stores/exportStore';
 import { useTimelineStore } from '../stores/timelineStore';
+import { useMediaStore } from '../stores/mediaStore';
 import { ExportSettings, QUALITY_CRF_MAP } from '../types/export';
 
 export const ExportDialog: React.FC = () => {
@@ -14,9 +15,28 @@ export const ExportDialog: React.FC = () => {
   } = useExportStore();
   
   const { timeline, clips } = useTimelineStore();
+  const { media } = useMediaStore();
   
   const [localSettings, setLocalSettings] = useState<ExportSettings>(settings);
   const [estimatedFileSize, setEstimatedFileSize] = useState<number>(0);
+
+  // Determine if any clips have captions available
+  const hasCaptions = useMemo(() => {
+    return clips.some(clip => {
+      const mediaFile = media.find(m => m.id === clip.mediaId);
+      return mediaFile?.subtitlesPath ? true : false;
+    });
+  }, [clips, media]);
+
+  // Set default subtitle enable state when dialog opens
+  useEffect(() => {
+    if (isExportDialogOpen) {
+      // Default to true if captions are available, otherwise false
+      if (localSettings.enableSubtitles === undefined) {
+        setLocalSettings(prev => ({ ...prev, enableSubtitles: hasCaptions }));
+      }
+    }
+  }, [isExportDialogOpen, hasCaptions, localSettings.enableSubtitles]);
 
   // Update local settings when store settings change
   useEffect(() => {
@@ -146,9 +166,9 @@ export const ExportDialog: React.FC = () => {
       aria-modal="true"
       aria-labelledby="export-dialog-title"
     >
-      <div className="bg-white rounded-lg p-6 w-[500px] max-w-[90vw] mx-4 shadow-xl">
+      <div className="bg-white rounded-lg p-6 w-[500px] max-w-[90vw] mx-4 shadow-xl max-h-[90vh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-6 flex-shrink-0">
           <h3 id="export-dialog-title" className="text-xl font-semibold text-gray-900">Export Video</h3>
           <button
             onClick={closeExportDialog}
@@ -161,8 +181,8 @@ export const ExportDialog: React.FC = () => {
           </button>
         </div>
 
-        {/* Form */}
-        <div className="space-y-6">
+        {/* Form - Scrollable */}
+        <div className="flex-1 overflow-y-auto space-y-6 min-h-0 pr-2 -mr-2">
           {/* File Path */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -224,6 +244,22 @@ export const ExportDialog: React.FC = () => {
             </select>
           </div>
 
+          {/* Include Captions (burned-in) */}
+          {hasCaptions && (
+            <div className="flex items-center space-x-2">
+              <input
+                type="checkbox"
+                id="enableSubtitles"
+                checked={localSettings.enableSubtitles ?? false}
+                onChange={(e) => handleInputChange('enableSubtitles', e.target.checked)}
+                className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+              />
+              <label htmlFor="enableSubtitles" className="text-sm font-medium text-gray-700">
+                Include Captions (burned-in)
+              </label>
+            </div>
+          )}
+
           {/* Duration and File Size Info */}
           <div className="bg-gray-50 p-4 rounded-md">
             <div className="flex justify-between text-sm text-gray-600">
@@ -231,41 +267,41 @@ export const ExportDialog: React.FC = () => {
               <span>Est. Size: {formatFileSize(estimatedFileSize)}</span>
             </div>
           </div>
-        </div>
 
-        {/* Validation Messages */}
-        {clips.length === 0 && (
-          <div className="text-red-500 text-sm">
-            Please add clips to the timeline before exporting.
-          </div>
-        )}
-        {clips.length > 0 && (!localSettings.filename || !localSettings.outputPath) && (
-          <div className="text-red-500 text-sm">
-            Please choose a location and filename for your export.
-          </div>
-        )}
-        
-        {/* Export Error Display */}
-        {exportJob?.status === 'error' && exportJob.error && (
-          <div className="bg-red-50 border border-red-200 rounded-md p-3">
-            <div className="flex items-start">
-              <div className="flex-shrink-0">
-                <svg className="h-5 w-5 text-red-400" viewBox="0 0 20 20" fill="currentColor">
-                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
-                </svg>
-              </div>
-              <div className="ml-3">
-                <h3 className="text-sm font-medium text-red-800">Export Failed</h3>
-                <div className="mt-1 text-sm text-red-700">
-                  <p>{exportJob.error}</p>
+          {/* Validation Messages */}
+          {clips.length === 0 && (
+            <div className="text-red-500 text-sm">
+              Please add clips to the timeline before exporting.
+            </div>
+          )}
+          {clips.length > 0 && (!localSettings.filename || !localSettings.outputPath) && (
+            <div className="text-red-500 text-sm">
+              Please choose a location and filename for your export.
+            </div>
+          )}
+          
+          {/* Export Error Display */}
+          {exportJob?.status === 'error' && exportJob.error && (
+            <div className="bg-red-50 border border-red-200 rounded-md p-3 max-h-32 overflow-y-auto">
+              <div className="flex items-start">
+                <div className="flex-shrink-0">
+                  <svg className="h-5 w-5 text-red-400" viewBox="0 0 20 20" fill="currentColor">
+                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+                  </svg>
+                </div>
+                <div className="ml-3 flex-1 min-w-0">
+                  <h3 className="text-sm font-medium text-red-800">Export Failed</h3>
+                  <div className="mt-1 text-sm text-red-700">
+                    <p className="break-words whitespace-pre-wrap">{exportJob.error}</p>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
-        {/* Actions */}
-        <div className="flex justify-end space-x-3 mt-8">
+        {/* Actions - Fixed at bottom */}
+        <div className="flex justify-end space-x-3 mt-6 flex-shrink-0">
           <button
             onClick={closeExportDialog}
             className="px-6 py-2 text-gray-700 bg-gray-200 rounded-md hover:bg-gray-300 transition-colors"

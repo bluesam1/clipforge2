@@ -154,3 +154,43 @@ export function ipcCallWithTimeout<T = any>(
     ),
   ]);
 }
+
+// ============================================================================
+// Caption Generation IPC Wrappers
+// ============================================================================
+
+/**
+ * Generate captions for a video clip
+ */
+export async function generateCaptions(
+  clipId: string,
+  videoPath: string
+): Promise<{ success: boolean; srtPath?: string; error?: string; details?: string }> {
+  if (typeof window !== 'undefined' && (window as any).clipforge) {
+    try {
+      return await (window as any).clipforge.captions.generate(clipId, videoPath);
+    } catch (error) {
+      console.error('Caption generation failed:', error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      };
+    }
+  }
+  return {
+    success: false,
+    error: 'ClipForge API not available',
+  };
+}
+
+/**
+ * Subscribe to caption generation progress events
+ */
+export function onGenerateCaptionsProgress(
+  callback: (data: { clipId: string; phase: string; message?: string; progress?: number; errorMessage?: string }) => void
+): () => void {
+  if (typeof window !== 'undefined' && (window as any).clipforge) {
+    return (window as any).clipforge.captions.onProgress(callback);
+  }
+  return () => {}; // Return empty unsubscribe function
+}

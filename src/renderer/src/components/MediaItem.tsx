@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MediaFile } from '../types/media';
 import ConfirmDialog from './ConfirmDialog';
+import { generateCaptions, onGenerateCaptionsProgress } from '../utils/ipcWrappers';
+import { useMediaStore } from '../stores/mediaStore';
 
 interface MediaItemProps {
   media: MediaFile;
@@ -12,6 +14,20 @@ interface MediaItemProps {
 
 const MediaItem: React.FC<MediaItemProps> = ({ media, isSelected, onSelect, onRemove, onPreview }) => {
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const { updateMedia } = useMediaStore();
+
+  // Subscribe to caption generation progress events
+  useEffect(() => {
+    const unsubscribe = onGenerateCaptionsProgress((event) => {
+      if (event.clipId === media.id) {
+        if (event.phase === 'complete' || event.phase === 'error') {
+          setIsGenerating(false);
+        }
+      }
+    });
+    return unsubscribe;
+  }, [media.id]);
   const formatDuration = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
@@ -89,6 +105,54 @@ const MediaItem: React.FC<MediaItemProps> = ({ media, isSelected, onSelect, onRe
           <div>Duration: {formatDuration(media.duration)}</div>
           <div>Resolution: {media.width}×{media.height}</div>
           <div>Size: {formatFileSize(media.size)}</div>
+        </div>
+        
+        {/* Caption Badge and Generate Button */}
+        <div className="mt-2 flex items-center gap-2">
+          {media.subtitlesPath ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded bg-green-100 text-green-700 border border-green-200">
+              <span>CC</span>
+              <span>Captions</span>
+            </span>
+          ) : null}
+          <button
+            onClick={async (e) => {
+              e.stopPropagation();
+              // Prevent duplicate requests (check if already generating or has captions)
+              if (isGenerating || media.subtitlesPath) return;
+              
+              setIsGenerating(true);
+              try {
+                const res = await generateCaptions(media.id, media.path);
+                if (res.success && res.srtPath) {
+                  // Update clip with subtitle path on success
+                  updateMedia(media.id, { subtitlesPath: res.srtPath });
+                } else {
+                  // Show error message on failure (include details if available)
+                  const errorMsg = res.error || 'Unknown error';
+                  const details = (res as any).details ? `\n\nDetails: ${(res as any).details}` : '';
+                  alert(`Caption generation failed: ${errorMsg}${details}`);
+                  console.error('[CAPTIONS] Generation failed:', res);
+                }
+              } catch (err) {
+                console.error('[CAPTIONS] Generation error:', err);
+                alert(`Caption generation error: ${err instanceof Error ? err.message : String(err)}`);
+              } finally {
+                setIsGenerating(false);
+              }
+            }}
+            disabled={isGenerating || !!media.subtitlesPath}
+            className={`text-xs px-3 py-1 rounded border transition-colors ${
+              media.subtitlesPath
+                ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
+                : isGenerating
+                  ? 'bg-blue-100 text-blue-600 border-blue-200 cursor-wait'
+                  : 'bg-white text-blue-700 border-blue-300 hover:bg-blue-50'
+            }`}
+            title={media.subtitlesPath ? 'Captions already generated' : 'Generate captions (uses OpenAI)'}
+          >
+            {isGenerating ? 'Generating…' : 'Generate Captions'}
+          </button>
         </div>
       </div>
 

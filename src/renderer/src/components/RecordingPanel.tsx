@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRecordingStore } from '../stores/recordingStore';
 import { RecordingSettings } from '../types/recording';
 import { SourcePicker } from './SourcePicker';
@@ -12,6 +12,8 @@ export const RecordingPanel: React.FC = () => {
     settings,
     isRecording,
     isPaused,
+    isStarting,
+    isSaving,
     selectedSource,
     selectedCamera,
     selectedMicrophone,
@@ -32,6 +34,18 @@ export const RecordingPanel: React.FC = () => {
     stagedRecordings,
     processStagedRecordings
   } = useRecordingStore();
+  
+  const leftPanelRef = useRef<HTMLDivElement>(null);
+  
+  // Auto-scroll to staged recordings when a new one is added
+  useEffect(() => {
+    if (stagedRecordings.length > 0 && leftPanelRef.current) {
+      const stagedSection = leftPanelRef.current.querySelector('[data-staged-recordings]');
+      if (stagedSection) {
+        stagedSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [stagedRecordings.length]);
 
   const [isPreviewActive, setIsPreviewActive] = useState(false);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
@@ -154,14 +168,24 @@ export const RecordingPanel: React.FC = () => {
               {!isRecording ? (
                 <button
                   onClick={handleStartRecording}
-                  disabled={!canStartRecording()}
-                  className={`px-6 py-3 rounded-lg text-white font-bold shadow-md transition-all duration-200 ease-in-out ${
-                    canStartRecording()
+                  disabled={!canStartRecording() || isStarting}
+                  className={`px-6 py-3 rounded-lg text-white font-bold shadow-md transition-all duration-200 ease-in-out flex items-center space-x-2 ${
+                    canStartRecording() && !isStarting
                       ? 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transform hover:scale-105'
                       : 'bg-gray-300 text-gray-500 cursor-not-allowed'
                   }`}
                 >
-                  Start Recording
+                  {isStarting ? (
+                    <>
+                      <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                      </svg>
+                      <span>Starting...</span>
+                    </>
+                  ) : (
+                    <span>Start Recording</span>
+                  )}
                 </button>
               ) : (
                 <div className="flex items-center space-x-2 text-gray-600">
@@ -180,7 +204,7 @@ export const RecordingPanel: React.FC = () => {
 
         <div className="flex flex-1 min-h-0">
           {/* Left Panel - Controls */}
-          <div className="w-1/3 p-6 border-r border-gray-200 flex flex-col space-y-6 overflow-y-auto">
+          <div ref={leftPanelRef} className="w-1/3 p-6 border-r border-gray-200 flex flex-col space-y-6 overflow-y-auto">
             {/* Advanced Settings - Expandable */}
             <div className="space-y-4">
               <button
@@ -350,7 +374,7 @@ export const RecordingPanel: React.FC = () => {
 
             {/* Staged Recordings */}
             {stagedRecordings.length > 0 && (
-              <div className="space-y-3">
+              <div data-staged-recordings className="space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="block text-sm font-medium text-gray-700">Staged Recordings</label>
                   <span className="text-xs text-gray-500">{stagedRecordings.length} pending</span>
@@ -402,7 +426,15 @@ export const RecordingPanel: React.FC = () => {
                     </div>
                   </label>
                   {settings.enableWebcam && (
-                    <div className="mt-2 ml-7">
+                    <div className={`mt-2 ml-7 ${!selectedCamera ? 'border-2 border-red-500 rounded-lg p-2 bg-red-50' : ''}`}>
+                      {!selectedCamera && (
+                        <div className="text-xs text-red-600 font-medium mb-2 flex items-center space-x-1">
+                          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                            <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                          </svg>
+                          <span>Camera required to start recording</span>
+                        </div>
+                      )}
                       <DevicePicker
                         devices={availableCameras}
                         selectedDevice={selectedCamera}
@@ -437,7 +469,15 @@ export const RecordingPanel: React.FC = () => {
                     </div>
                   </label>
                   {settings.enableAudio && (
-                    <div className="mt-2 ml-7">
+                    <div className={`mt-2 ml-7 ${!selectedMicrophone ? 'border-2 border-red-500 rounded-lg p-2 bg-red-50' : ''}`}>
+                      {!selectedMicrophone && (
+                        <div className="text-xs text-red-600 font-medium mb-2 flex items-center space-x-1">
+                          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                            <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                          </svg>
+                          <span>Microphone required to start recording</span>
+                        </div>
+                      )}
                       <DevicePicker
                         devices={availableMicrophones}
                         selectedDevice={selectedMicrophone}
@@ -472,7 +512,15 @@ export const RecordingPanel: React.FC = () => {
                     </div>
                   </label>
                   {settings.enableScreen && (
-                    <div className="mt-2 ml-7">
+                    <div className={`mt-2 ml-7 ${!selectedSource ? 'border-2 border-red-500 rounded-lg p-2 bg-red-50' : ''}`}>
+                      {!selectedSource && (
+                        <div className="text-xs text-red-600 font-medium mb-2 flex items-center space-x-1">
+                          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                            <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                          </svg>
+                          <span>Screen source required to start recording</span>
+                        </div>
+                      )}
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">
                           <button

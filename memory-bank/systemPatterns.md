@@ -110,6 +110,12 @@ Timeline Container
 - **Service Integration**: TimelinePlayer service coordinates video playback
 - **Event-Driven Updates**: Real-time synchronization between timeline and preview
 
+**5. Volume Control Pattern**
+- **Global Volume Control**: User-facing volume slider in preview player controls
+- **Persistent State**: Volume state stored in component, synced with video elements
+- **No Automatic Override**: Clip volume property exists but doesn't override user's global volume setting
+- **Inspector Display**: Inspector polls actual video element volume for accurate display
+
 ## Component Architecture
 
 ### State Management Pattern
@@ -145,6 +151,12 @@ interface TimelineState {
   setZoom: (zoom: number) => void;
   toggleSnap: () => void;
 }
+
+// Volume Control Pattern
+// - Global volume control in preview player (user-facing)
+// - Volume state persists in component state
+// - Clip volume property exists but doesn't override user settings
+// - Inspector displays actual video element volume via polling
 ```
 
 ### Component Hierarchy
@@ -167,7 +179,10 @@ App
 │   │   │   └── TimelineClip (trim, split, drag)
 │   │   ├── Playhead (snapping)
 │   │   └── TimelineControls (zoom, snap, split, delete)
-│   └── RecordingPanel (future)
+│   ├── Inspector
+│   │   ├── ClipInspector (read-only properties)
+│   │   └── EmptyInspectorState
+│   └── RecordingPanel
 │       ├── SourcePicker
 │       ├── DevicePicker
 │       └── PreviewCanvas
@@ -407,6 +422,23 @@ class RecordingService {
    - Stop animation immediately on recording stop
    - Multiple cleanup points for safety
 
+5. **Recording Duration Calculation Pattern**
+   - **Problem:** Duration calculation included post-processing time
+   - **Solution:** Calculate duration immediately when `mediaRecorder.onstop` fires
+   - **Implementation:**
+     - Set `stopTime` to `Date.now()` in `onstop` handler
+     - Calculate `actualRecordingDuration = stopTime - startTime`
+     - Use this calculated duration, not duration from service result
+     - Reset `startTime`, `stopTime`, and `actualRecordingDuration` in `cleanup()`
+
+6. **Recording Start Timing Pattern**
+   - **Problem:** Recording start timing unreliable with delayed `onstart` events
+   - **Solution:** Set `startTime` immediately before `mediaRecorder.start()`
+   - **Implementation:**
+     - Set `this.startTime = Date.now()` immediately before `mediaRecorder.start()`
+     - `onstart` handler only logs and optionally refines timing if event fires within 500ms
+     - Ensures `startTime` is always valid, even if `onstart` is delayed
+
 ### Device Management Patterns
 
 #### Device Selection UI
@@ -505,6 +537,33 @@ persist(
   }
 )
 ```
+
+## Inspector Pattern
+
+### Inspector Architecture
+
+The Inspector component displays read-only properties of selected timeline clips. It provides real-time feedback about clip properties including timeline position, trim settings, audio properties, and media information.
+
+#### Key Implementation Details
+
+**1. Volume Display Pattern**
+- **Problem:** Inspector showed stored `clip.volume` (always 100%) instead of actual playback volume
+- **Solution:** Poll actual video element volume and display it
+- **Implementation:**
+  - Inspector polls video elements every 300ms
+  - Matches video element to clip's track (track-1 or track-2)
+  - Falls back to `clip.volume` if video element not found
+  - Displays actual playback volume, not stored property
+
+**2. Read-Only Property Display**
+- Inspector displays clip properties but doesn't allow editing
+- Properties shown: Timeline Position (Start, End, Duration, Track), Trim (Source Start, Source End), Audio (Volume), Media Info (File Name, Type, Duration, Resolution, FPS)
+- Transform section removed as properties aren't editable per clip
+
+**3. Selection-Based Display**
+- Inspector only shows content when a clip is selected
+- Empty state shown when no clip selected
+- Updates automatically when selection changes
 
 ## Extension Patterns
 

@@ -13,6 +13,21 @@ const MultiTrackPlaybackControls: React.FC<{
   isPlaying: boolean;
   onPlayPause: () => void;
 }> = ({ trackClips, track1VideoRef, track2VideoRef, isPlaying, onPlayPause }) => {
+  // Store volume state to persist across clip changes
+  const [volume, setVolume] = React.useState(1);
+
+  // Initialize volume from video elements when they become available
+  React.useEffect(() => {
+    const track1Element = track1VideoRef.current?.getVideoElement();
+    const track2Element = track2VideoRef.current?.getVideoElement();
+    
+    // Get volume from whichever video element is available
+    const videoElement = track1Element || track2Element;
+    if (videoElement && typeof videoElement.volume === 'number') {
+      setVolume(videoElement.volume);
+    }
+  }, [trackClips.track1?.id, trackClips.track2?.id, track1VideoRef, track2VideoRef]);
+
   const handlePlayPause = () => {
     const track1Element = track1VideoRef.current?.getVideoElement();
     const track2Element = track2VideoRef.current?.getVideoElement();
@@ -33,15 +48,16 @@ const MultiTrackPlaybackControls: React.FC<{
     onPlayPause();
   };
 
-  const handleVolumeChange = (volume: number) => {
+  const handleVolumeChange = (newVolume: number) => {
+    setVolume(newVolume);
     const track1Element = track1VideoRef.current?.getVideoElement();
     const track2Element = track2VideoRef.current?.getVideoElement();
     
     if (track1Element) {
-      track1Element.volume = volume;
+      track1Element.volume = newVolume;
     }
     if (track2Element) {
-      track2Element.volume = volume;
+      track2Element.volume = newVolume;
     }
   };
 
@@ -49,9 +65,18 @@ const MultiTrackPlaybackControls: React.FC<{
     <div className="flex items-center space-x-4">
       <button
         onClick={handlePlayPause}
-        className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+        className="p-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors flex items-center justify-center"
+        title={isPlaying ? 'Pause' : 'Play'}
       >
-        {isPlaying ? 'Pause' : 'Play'}
+        {isPlaying ? (
+          <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+          </svg>
+        ) : (
+          <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M8 5v14l11-7z"/>
+          </svg>
+        )}
       </button>
       
       <div className="flex items-center space-x-2">
@@ -61,7 +86,7 @@ const MultiTrackPlaybackControls: React.FC<{
           min="0"
           max="1"
           step="0.1"
-          defaultValue="1"
+          value={volume}
           onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
           className="w-20"
         />
@@ -270,8 +295,15 @@ const PreviewPlayer: React.FC = () => {
     }
   }, [trackClips.track1, trackClips.track2, isPlaying]);
   
-  // Set video element references in TimelinePlayer service
+  // Track playhead changes to detect manual seeks
+  const lastPlayheadRef = useRef(timeline.playhead);
+  const lastVideoUpdateRef = useRef(Date.now());
+  
+  // Set video element references in TimelinePlayer service AND set up listeners
+  // Combined into one effect to ensure elements are set before listeners
   useEffect(() => {
+    if (!timelinePlayerRef.current) return;
+    
     const track1Element = track1VideoRef.current?.getVideoElement();
     const track2Element = track2VideoRef.current?.getVideoElement();
     
@@ -284,22 +316,22 @@ const PreviewPlayer: React.FC = () => {
       track2Ready: track2Element?.readyState
     });
     
-    if (timelinePlayerRef.current) {
-      // Set up video elements for each track
-      if (track1Element) {
-        console.log('🎬 SETTING TRACK 1 VIDEO ELEMENT');
-        timelinePlayerRef.current.setVideoElement(track1Element, 'track-1');
-      }
-      if (track2Element) {
-        console.log('🎬 SETTING TRACK 2 VIDEO ELEMENT');
-        timelinePlayerRef.current.setVideoElement(track2Element, 'track-2');
-      }
+    // Set up video elements for each track
+    if (track1Element) {
+      console.log('🎬 SETTING TRACK 1 VIDEO ELEMENT');
+      timelinePlayerRef.current.setVideoElement(track1Element, 'track-1');
+    } else {
+      // Clear if element is null
+      timelinePlayerRef.current.setVideoElement(null, 'track-1');
     }
-  }, [trackMedia.track1, trackMedia.track2]); // Depend on media changes
-
-  // Track playhead changes to detect manual seeks
-  const lastPlayheadRef = useRef(timeline.playhead);
-  const lastVideoUpdateRef = useRef(Date.now());
+    if (track2Element) {
+      console.log('🎬 SETTING TRACK 2 VIDEO ELEMENT');
+      timelinePlayerRef.current.setVideoElement(track2Element, 'track-2');
+    } else {
+      // Clear if element is null
+      timelinePlayerRef.current.setVideoElement(null, 'track-2');
+    }
+  }, [trackMedia.track1?.id, trackMedia.track2?.id]); // Depend on media IDs, not full media objects
 
   // Handle manual playhead changes and sync all videos - with debouncing
   useEffect(() => {
@@ -348,7 +380,7 @@ const PreviewPlayer: React.FC = () => {
         // Update last playhead position
         lastPlayheadRef.current = currentPlayhead;
         
-        // Sync both videos to their correct positions
+        // Sync both videos to their correct positions (this also applies clip volume)
         if (trackClips.track1) {
           console.log('🎬 SYNCING TRACK 1 VIDEO');
           timelinePlayerRef.current.syncVideoToTimeline(trackClips.track1, timeline);
@@ -401,7 +433,7 @@ const PreviewPlayer: React.FC = () => {
     return undefined;
   }, [trackClips, timeline]);
 
-  // Effect to handle automatic clip start when playhead enters a new clip
+  // Effect to handle automatic clip start when playhead enters a new clip and apply clip volume
   useEffect(() => {
     if (!timelinePlayerRef.current) return;
     
@@ -410,6 +442,9 @@ const PreviewPlayer: React.FC = () => {
     const track2Element = track2VideoRef.current?.getVideoElement();
     
     if (trackClips.track1 && track1Element) {
+      // Note: We don't apply clip volume here to allow the global volume control to work
+      // The Inspector will read the actual video element volume for display
+      
       const expectedVideoTime = trackClips.track1.offset + (timeline.playhead - trackClips.track1.start);
       const currentVideoTime = track1Element.currentTime;
       const timeDiff = Math.abs(expectedVideoTime - currentVideoTime);
@@ -436,6 +471,9 @@ const PreviewPlayer: React.FC = () => {
     }
     
     if (trackClips.track2 && track2Element) {
+      // Note: We don't apply clip volume here to allow the global volume control to work
+      // The Inspector will read the actual video element volume for display
+      
       const expectedVideoTime = trackClips.track2.offset + (timeline.playhead - trackClips.track2.start);
       const currentVideoTime = track2Element.currentTime;
       const timeDiff = Math.abs(expectedVideoTime - currentVideoTime);
@@ -460,46 +498,104 @@ const PreviewPlayer: React.FC = () => {
         console.log('🎬 DIRECT VIDEO SEEK:', { from: currentVideoTime, to: expectedVideoTime });
       }
     }
-  }, [trackClips.track1?.id, trackClips.track2?.id, timeline.playhead]);
+  }, [trackClips.track1?.id, trackClips.track2?.id, trackClips.track1?.volume, trackClips.track2?.volume, timeline.playhead]);
 
   // Set up video event listeners for the primary track - only when clips change significantly
   useEffect(() => {
     if (!timelinePlayerRef.current) return;
 
     const activeClip = trackClips.track1 || trackClips.track2;
-    console.log('🎬 SETTING UP VIDEO LISTENERS:', {
-      activeClip: activeClip ? { id: activeClip.id, trackId: activeClip.trackId } : null,
-      track1Element: !!track1VideoRef.current?.getVideoElement(),
-      track2Element: !!track2VideoRef.current?.getVideoElement()
-    });
-    
-    const cleanup = timelinePlayerRef.current.setupVideoListeners(activeClip);
-    
-    // Override the video time update to track when video updates happen
     const track1Element = track1VideoRef.current?.getVideoElement();
     const track2Element = track2VideoRef.current?.getVideoElement();
     
+    console.log('🎬 SETTING UP VIDEO LISTENERS:', {
+      activeClip: activeClip ? { id: activeClip.id, trackId: activeClip.trackId } : null,
+      track1Element: !!track1Element,
+      track2Element: !!track2Element,
+      track1Ready: track1Element?.readyState,
+      track2Ready: track2Element?.readyState
+    });
+    
+    if (!activeClip) {
+      console.log('🎬 NO ACTIVE CLIP - skipping listener setup');
+      return;
+    }
+    
+    // CRITICAL: Ensure video elements are set in TimelinePlayer BEFORE setting up listeners
+    // Get fresh element references (React refs might have changed)
+    const currentTrack1Element = track1VideoRef.current?.getVideoElement();
+    const currentTrack2Element = track2VideoRef.current?.getVideoElement();
+    
+    // Set elements in TimelinePlayer Map
+    if (currentTrack1Element && timelinePlayerRef.current) {
+      console.log('🎬 ENSURING TRACK 1 VIDEO ELEMENT IS SET');
+      timelinePlayerRef.current.setVideoElement(currentTrack1Element, 'track-1');
+    }
+    if (currentTrack2Element && timelinePlayerRef.current) {
+      console.log('🎬 ENSURING TRACK 2 VIDEO ELEMENT IS SET');
+      timelinePlayerRef.current.setVideoElement(currentTrack2Element, 'track-2');
+    }
+    
+    // Verify video element is actually available for the active clip
+    const videoElementForClip = activeClip.trackId === 'track-1' ? currentTrack1Element : currentTrack2Element;
+    if (!videoElementForClip) {
+      console.warn('🎬 NO VIDEO ELEMENT AVAILABLE for clip track', activeClip.trackId);
+      return;
+    }
+    
+    // Override the video time update to track when video updates happen
     const handleVideoTimeUpdate = () => {
       lastVideoUpdateRef.current = Date.now();
     };
     
-    if (track1Element) {
-      track1Element.addEventListener('timeupdate', handleVideoTimeUpdate);
-    }
-    if (track2Element) {
-      track2Element.addEventListener('timeupdate', handleVideoTimeUpdate);
-    }
+    let cleanupFn: (() => void) | undefined;
+    
+    // Use a small delay to ensure video element is fully registered in TimelinePlayer's Map
+    // This is necessary because React refs might not be immediately available
+    const timeoutId = setTimeout(() => {
+      if (!timelinePlayerRef.current) return;
+      
+      // Get fresh element references again (they might have changed)
+      const freshTrack1Element = track1VideoRef.current?.getVideoElement();
+      const freshTrack2Element = track2VideoRef.current?.getVideoElement();
+      
+      // Ensure elements are still set (re-renders might have cleared them)
+      if (freshTrack1Element && timelinePlayerRef.current) {
+        timelinePlayerRef.current.setVideoElement(freshTrack1Element, 'track-1');
+      }
+      if (freshTrack2Element && timelinePlayerRef.current) {
+        timelinePlayerRef.current.setVideoElement(freshTrack2Element, 'track-2');
+      }
+      
+      // Now set up listeners (this will look up the element from the Map)
+      const currentActiveClip = trackClips.track1 || trackClips.track2;
+      if (currentActiveClip) {
+        cleanupFn = timelinePlayerRef.current.setupVideoListeners(currentActiveClip);
+        
+        // Also add our own listener for tracking updates
+        if (freshTrack1Element) {
+          freshTrack1Element.addEventListener('timeupdate', handleVideoTimeUpdate);
+        }
+        if (freshTrack2Element) {
+          freshTrack2Element.addEventListener('timeupdate', handleVideoTimeUpdate);
+        }
+      }
+    }, 100); // Small delay to ensure Map is updated and refs are stable
     
     return () => {
-      cleanup?.();
-      if (track1Element) {
-        track1Element.removeEventListener('timeupdate', handleVideoTimeUpdate);
+      clearTimeout(timeoutId);
+      cleanupFn?.();
+      // Clean up listeners from fresh elements
+      const finalTrack1Element = track1VideoRef.current?.getVideoElement();
+      const finalTrack2Element = track2VideoRef.current?.getVideoElement();
+      if (finalTrack1Element) {
+        finalTrack1Element.removeEventListener('timeupdate', handleVideoTimeUpdate);
       }
-      if (track2Element) {
-        track2Element.removeEventListener('timeupdate', handleVideoTimeUpdate);
+      if (finalTrack2Element) {
+        finalTrack2Element.removeEventListener('timeupdate', handleVideoTimeUpdate);
       }
     };
-  }, [trackClips.track1?.id, trackClips.track2?.id]); // Only depend on clip IDs, not the entire clips object
+  }, [trackClips.track1?.id, trackClips.track2?.id, trackMedia.track1?.id, trackMedia.track2?.id]); // Depend on clip IDs and media IDs
 
   // Effect to handle Track 1 video playback when it becomes ready
   useEffect(() => {
